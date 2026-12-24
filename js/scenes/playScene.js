@@ -450,22 +450,47 @@
       ctx.fillText(`Lives: ${"♥".repeat(this.lives)}`, arena.x + arena.width, hudY);
       ctx.restore();
 
-      // Active zone & zone-linked ability bar along the bottom margin
+      // Active zone & zone-linked ability HUD panel along the bottom margin
       if (this.activeZone && this.activeZone.ability) {
         const z = this.activeZone;
         const ab = z.ability;
         const cd = this.abilityCooldowns[ab.id] || 0;
-        const statusText = cd > 0 ? `${cd.toFixed(1)}s` : "READY [SPACE]";
+        const progress = ab.cooldown > 0 ? Math.max(0, Math.min(1, 1 - cd / ab.cooldown)) : 1;
+        const ready = cd <= 0;
+
+        const barW = 360;
+        const barH = 26;
+        const barX = width / 2 - barW / 2;
+        const barY = arena.y + arena.height + 11;
+
         ctx.save();
+        // Background track
+        ctx.beginPath();
+        this.roundRect(ctx, barX, barY, barW, barH, 8);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = ready ? z.border : "rgba(148, 163, 184, 0.35)";
+        ctx.stroke();
+
+        // Cooldown fill bar
+        if (progress > 0) {
+          ctx.save();
+          ctx.beginPath();
+          this.roundRect(ctx, barX, barY, barW, barH, 8);
+          ctx.clip();
+          ctx.fillStyle = ready ? z.activeFill : "rgba(148, 163, 184, 0.22)";
+          ctx.fillRect(barX, barY, barW * progress, barH);
+          ctx.restore();
+        }
+
+        // Label text
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.font = "700 15px system-ui, sans-serif";
-        ctx.fillStyle = cd > 0 ? "rgba(203, 213, 225, 0.7)" : z.labelColor;
-        ctx.fillText(
-          `Ability (${z.label}): ${ab.name} — ${statusText}`,
-          width / 2,
-          arena.y + arena.height + 24
-        );
+        ctx.font = "700 13px system-ui, sans-serif";
+        ctx.fillStyle = ready ? z.labelColor : "#cbd5e1";
+        const statusText = ready ? "READY [SPACE]" : `COOLDOWN ${cd.toFixed(1)}s`;
+        ctx.fillText(`${ab.name.toUpperCase()}  •  ${statusText}`, width / 2, barY + barH / 2);
         ctx.restore();
       }
 
