@@ -1,0 +1,359 @@
+(function (global) {
+  "use strict";
+
+  class PlayScene {
+    constructor(game) {
+      this.game = game;
+      this.bgStars = Array.from({ length: 45 }, () => ({
+        x: Math.random() * game.width,
+        y: Math.random() * game.height,
+        r: 1 + Math.random() * 1.5,
+        speed: 14 + Math.random() * 28,
+      }));
+      this.reset();
+    }
+
+    getCurrentLevelConfig() {
+      const levels = this.game.config.levels;
+      return levels[Math.min(this.levelIndex, levels.length - 1)];
+    }
+
+    reset() {
+      const { arena, player, timer } = this.game.config;
+      this.arena = arena;
+      this.player = {
+        x: arena.x + arena.width / 2,
+        y: arena.y + arena.height - 56,
+        radius: player.radius,
+        speed: player.speed,
+        invuln: 0,
+      };
+      this.score = 0;
+      this.lives = player.lives;
+      this.timeLeft = timer.duration;
+      this.levelIndex = 0;
+      this.paused = false;
+      this.items = [];
+      this.particles = [];
+      this.spawnTimer = 0.4;
+      this.shakeTime = 0;
+    }
+
+    enter() {
+      this.reset();
+    }
+
+    update(dt) {
+      const input = this.game.input;
+
+      if (input.wasPressed("KeyP") || input.wasPressed("Escape")) {
+        this.paused = !this.paused;
+      }
+      if (this.paused) return;
+
+      const { arena, player: playerCfg, scoring, levels } = this.game.config;
+      const levelCfg = this.getCurrentLevelConfig();
+
+      // Countdown timer
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      if (this.timeLeft <= 0) {
+        this.game.setBestScore(this.score);
+        this.game.scenes.switchTo("gameover", {
+          score: this.score,
+          level: levelCfg.level,
+          reason: "Time's Up!",
+        });
+        return;
+      }
+
+      if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
+      if (this.player.invuln > 0) this.player.invuln = Math.max(0, this.player.invuln - dt);
+
+      // Background parallax
+      for (const s of this.bgStars) {
+        s.y += s.speed * dt;
+        if (s.y > this.game.height + 3) {
+          s.y = -3;
+          s.x = Math.random() * this.game.width;
+        }
+      }
+
+      // Player movement
+      let dx = 0;
+      let dy = 0;
+      if (input.isDown("ArrowLeft") || input.isDown("KeyA")) dx -= 1;
+      if (input.isDown("ArrowRight") || input.isDown("KeyD")) dx += 1;
+      if (input.isDown("ArrowUp") || input.isDown("KeyW")) dy -= 1;
+      if (input.isDown("ArrowDown") || input.isDown("KeyS")) dy += 1;
+
+      if (dx !== 0 && dy !== 0) {
+        const inv = 1 / Math.SQRT2;
+        dx *= inv;
+        dy *= inv;
+      }
+
+      this.player.x += dx * this.player.speed * dt;
+      this.player.y += dy * this.player.speed * dt;
+
+      // Clamp player to configured arena boundaries
+      const r = this.player.radius;
+      this.player.x = Math.max(arena.x + r, Math.min(arena.x + arena.width - r, this.player.x));
+      this.player.y = Math.max(arena.y + r, Math.min(arena.y + arena.height - r, this.player.y));
+
+      // Spawn stars and meteors using level settings
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        this.spawnItem(levelCfg);
+        this.spawnTimer = levelCfg.spawnInterval;
+      }
+
+      // Update items & collisions
+      for (let i = this.items.length - 1; i >= 0; i--) {
+        const item = this.items[i];
+        item.y += item.speed * dt;
+        item.rot += item.rotSpeed * dt;
+
+        const dist = Math.hypot(item.x - this.player.x, item.y - this.player.y);
+        if (dist < item.radius + this.player.radius) {
+          if (item.type === "star") {
+            this.score += scoring.star;
+            this.spawnBurst(item.x, item.y, "#ffd166", 10);
+            this.checkLevelUp(levels, scoring);
+          } else if (this.player.invuln <= 0) {
+            this.lives -= 1;
+            this.player.invuln = playerCfg.invulnDuration;
+            this.shakeTime = 0.22;
+            this.spawnBurst(this.player.x, this.player.y, "#ff5c77", 14);
+            if (this.lives <= 0) {
+              this.game.setBestScore(this.score);
+              this.game.scenes.switchTo("gameover", {
+                score: this.score,
+                level: levelCfg.level,
+                reason: "Out of Lives",
+              });
+              return;
+            }
+          }
+          this.items.splice(i, 1);
+          continue;
+        }
+
+        if (item.y > arena.y + arena.height + item.radius * 2) {
+          this.items.splice(i, 1);
+        }
+      }
+
+      // Update particles
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+        }
+      }
+    }
+
+    checkLevelUp(levels, scoring) {
+      const current = levels[this.levelIndex];
+      if (!current || this.levelIndex >= levels.length - 1) return;
+      if (this.score >= current.targetScore) {
+        this.levelIndex += 1;
+        const next = levels[this.levelIndex];
+        this.score += scoring.levelClearBonus;
+        this.timeLeft += next.timeBonus || 0;
+        this.spawnBurst(this.player.x, this.player.y, "#4cc9f0", 18);
+      }
+    }
+
+    spawnItem(levelCfg) {
+      const { arena } = this.game.config;
+      const isMeteor = Math.random() < levelCfg.meteorChance;
+      const radius = isMeteor ? 15 + Math.random() * 8 : 12;
+      const speed =
+        levelCfg.itemSpeedMin + Math.random() * (levelCfg.itemSpeedMax - levelCfg.itemSpeedMin);
+
+      this.items.push({
+        type: isMeteor ? "meteor" : "star",
+        x: arena.x + radius + Math.random() * (arena.width - radius * 2),
+        y: arena.y - radius - 6,
+        radius,
+        speed,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 3.5,
+      });
+    }
+
+    spawnBurst(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const speed = 70 + Math.random() * 140;
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          color,
+          r: 2 + Math.random() * 3,
+          life: 0.3 + Math.random() * 0.25,
+          maxLife: 0.55,
+        });
+      }
+    }
+
+    render(ctx) {
+      const { width, height, config } = this.game;
+      const { arena, timer } = config;
+      const levelCfg = this.getCurrentLevelConfig();
+
+      ctx.save();
+      if (this.shakeTime > 0) {
+        const mag = 5 * (this.shakeTime / 0.22);
+        ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+      }
+
+      // Outer background
+      const grad = ctx.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, "#101933");
+      grad.addColorStop(1, "#090e1c");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Stars backdrop
+      ctx.fillStyle = "rgba(210, 228, 255, 0.3)";
+      for (const s of this.bgStars) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Arena boundary box
+      ctx.save();
+      ctx.beginPath();
+      this.roundRect(ctx, arena.x, arena.y, arena.width, arena.height, arena.borderRadius);
+      ctx.fillStyle = "rgba(13, 21, 42, 0.72)";
+      ctx.fill();
+      ctx.lineWidth = arena.wallThickness;
+      ctx.strokeStyle = "rgba(100, 175, 255, 0.5)";
+      ctx.stroke();
+      ctx.clip();
+
+      // Items inside arena
+      for (const item of this.items) {
+        ctx.save();
+        ctx.translate(item.x, item.y);
+        ctx.rotate(item.rot);
+        if (item.type === "star") {
+          this.drawStar(ctx, 0, 0, 5, item.radius, item.radius * 0.48, "#ffd166");
+        } else {
+          ctx.fillStyle = "#ff5c77";
+          ctx.beginPath();
+          ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#a81d38";
+          ctx.beginPath();
+          ctx.arc(-item.radius * 0.28, -item.radius * 0.2, item.radius * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Particles
+      for (const p of this.particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Player
+      const blink = this.player.invuln > 0 && Math.floor(this.player.invuln * 14) % 2 === 0;
+      if (!blink) {
+        ctx.save();
+        ctx.translate(this.player.x, this.player.y);
+        ctx.fillStyle = "#4cc9f0";
+        ctx.shadowColor = "rgba(76, 201, 240, 0.55)";
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.player.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#e0f7ff";
+        ctx.beginPath();
+        ctx.arc(-5, -5, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore(); // end arena clip
+      ctx.restore(); // end shake
+
+      // HUD Bar above arena
+      ctx.save();
+      ctx.font = "700 18px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      const hudY = arena.y / 2;
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#e8eefc";
+      ctx.fillText(`Score: ${this.score}`, arena.x, hudY);
+
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillText(`Level ${levelCfg.level}`, arena.x + 170, hudY);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = this.timeLeft <= timer.warningThreshold ? "#ff7a90" : "#ffd166";
+      ctx.fillText(`Time: ${Math.ceil(this.timeLeft)}s`, width / 2, hudY);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#ff7a90";
+      ctx.fillText(`Lives: ${"♥".repeat(this.lives)}`, arena.x + arena.width, hudY);
+      ctx.restore();
+
+      // Pause overlay
+      if (this.paused) {
+        ctx.fillStyle = "rgba(7, 10, 20, 0.65)";
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "800 42px system-ui, sans-serif";
+        ctx.fillText("PAUSED", width / 2, height * 0.46);
+        ctx.font = "500 18px system-ui, sans-serif";
+        ctx.fillStyle = "#b8c7ea";
+        ctx.fillText("Press P or Esc to resume", width / 2, height * 0.56);
+      }
+    }
+
+    roundRect(ctx, x, y, w, h, r) {
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    drawStar(ctx, cx, cy, spikes, outerR, innerR, color) {
+      let rot = (Math.PI / 2) * 3;
+      const step = Math.PI / spikes;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - outerR);
+      for (let i = 0; i < spikes; i++) {
+        ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+        rot += step;
+        ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+        rot += step;
+      }
+      ctx.lineTo(cx, cy - outerR);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  }
+
+  global.PlayScene = PlayScene;
+})(window);
