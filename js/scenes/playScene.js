@@ -58,6 +58,7 @@
       this.particles = [];
       this.spawnTimer = 0.4;
       this.shakeTime = 0;
+      this.wallFlash = 0;
     }
 
     enter() {
@@ -98,8 +99,13 @@
         }
       }
 
-      // Player movement (WASD / Arrow keys) & arena boundary clamping
-      this.player.update(dt, input, arena);
+      // Player movement (WASD / Arrow keys) & arena boundary collision
+      const hitWall = this.player.update(dt, input, arena);
+      if (hitWall.left || hitWall.right || hitWall.top || hitWall.bottom) {
+        this.wallFlash = 0.16;
+      } else if (this.wallFlash > 0) {
+        this.wallFlash = Math.max(0, this.wallFlash - dt);
+      }
 
       // Detect which zone the player is currently inside
       this.activeZone = this.getZoneAt(this.player.x, this.player.y);
@@ -313,12 +319,13 @@
 
       ctx.restore(); // end arena clip
 
-      // Crisp outer arena boundary drawn on top
+      // Crisp outer arena boundary drawn on top (pulses softly on wall collision)
       ctx.save();
       ctx.beginPath();
       this.roundRect(ctx, arena.x, arena.y, arena.width, arena.height, arena.borderRadius);
       ctx.lineWidth = arena.wallThickness;
-      ctx.strokeStyle = "rgba(148, 197, 255, 0.85)";
+      ctx.strokeStyle =
+        this.wallFlash > 0 ? "rgba(255, 255, 255, 0.95)" : "rgba(148, 197, 255, 0.85)";
       ctx.stroke();
       ctx.restore();
 

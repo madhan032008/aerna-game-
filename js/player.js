@@ -43,10 +43,33 @@
       this.x += dx * this.speed * dt;
       this.y += dy * this.speed * dt;
 
-      // Clamp to arena boundaries
-      const r = this.radius;
-      this.x = Math.max(arena.x + r, Math.min(arena.x + arena.width - r, this.x));
-      this.y = Math.max(arena.y + r, Math.min(arena.y + arena.height - r, this.y));
+      // Arena boundary collision detection & clamping
+      const pad = this.radius + (arena.wallThickness || 0) / 2;
+      const minX = arena.x + pad;
+      const maxX = arena.x + arena.width - pad;
+      const minY = arena.y + pad;
+      const maxY = arena.y + arena.height - pad;
+
+      const hitWall = { left: false, right: false, top: false, bottom: false };
+
+      if (this.x < minX) {
+        this.x = minX;
+        hitWall.left = true;
+      } else if (this.x > maxX) {
+        this.x = maxX;
+        hitWall.right = true;
+      }
+
+      if (this.y < minY) {
+        this.y = minY;
+        hitWall.top = true;
+      } else if (this.y > maxY) {
+        this.y = maxY;
+        hitWall.bottom = true;
+      }
+
+      this.hitWall = hitWall;
+      return hitWall;
     }
 
     render(ctx) {
