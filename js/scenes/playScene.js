@@ -489,7 +489,18 @@
         ctx.textBaseline = "middle";
         ctx.font = "700 13px system-ui, sans-serif";
         ctx.fillStyle = ready ? z.labelColor : "#cbd5e1";
-        const statusText = ready ? "READY [SPACE]" : `COOLDOWN ${cd.toFixed(1)}s`;
+
+        let statusText;
+        if (ab.id === "shield" && this.player.shieldTime > 0) {
+          statusText = `ACTIVE ${this.player.shieldTime.toFixed(1)}s`;
+        } else if (ab.id === "boost" && this.player.boostTime > 0) {
+          statusText = `ACTIVE ${this.player.boostTime.toFixed(1)}s`;
+        } else if (ab.id === "heal" && ready && this.lives >= this.maxLives) {
+          statusText = "FULL HP";
+        } else {
+          statusText = ready ? "READY [SPACE]" : `COOLDOWN ${cd.toFixed(1)}s`;
+        }
+
         ctx.fillText(`${ab.name.toUpperCase()}  •  ${statusText}`, width / 2, barY + barH / 2);
         ctx.restore();
       }
