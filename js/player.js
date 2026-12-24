@@ -6,8 +6,14 @@
       this.x = x;
       this.y = y;
       this.radius = config.radius;
+      this.baseSpeed = config.speed;
       this.speed = config.speed;
       this.invuln = 0;
+
+      // Active ability buffs
+      this.shieldTime = 0;
+      this.boostTime = 0;
+      this.boostMultiplier = 1;
 
       // Facing direction (unit vector) & animation state
       this.dirX = 0;
@@ -19,6 +25,15 @@
     update(dt, input, arena) {
       if (this.invuln > 0) {
         this.invuln = Math.max(0, this.invuln - dt);
+      }
+      if (this.shieldTime > 0) {
+        this.shieldTime = Math.max(0, this.shieldTime - dt);
+      }
+      if (this.boostTime > 0) {
+        this.boostTime = Math.max(0, this.boostTime - dt);
+        this.speed = this.baseSpeed * this.boostMultiplier;
+      } else {
+        this.speed = this.baseSpeed;
       }
 
       let dx = 0;
@@ -82,6 +97,30 @@
 
       ctx.save();
       ctx.translate(this.x, this.y + bob);
+
+      // Speed boost aura (Yellow Zone ability)
+      if (this.boostTime > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.85)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 9 + Math.sin(this.animTime * 20) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Shield bubble (Blue Zone ability)
+      if (this.shieldTime > 0) {
+        ctx.save();
+        ctx.fillStyle = "rgba(59, 130, 246, 0.22)";
+        ctx.strokeStyle = "rgba(147, 197, 253, 0.9)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Soft ground shadow
       ctx.fillStyle = "rgba(0, 0, 0, 0.35)";

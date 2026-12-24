@@ -51,11 +51,14 @@
       this.activeZone = this.getZoneAt(this.player.x, this.player.y);
       this.score = 0;
       this.lives = player.lives;
+      this.maxLives = player.lives;
       this.timeLeft = timer.duration;
       this.levelIndex = 0;
       this.paused = false;
       this.items = [];
       this.particles = [];
+      this.attackWaves = [];
+      this.abilityCooldowns = {};
       this.spawnTimer = 0.4;
       this.shakeTime = 0;
       this.wallFlash = 0;
@@ -110,6 +113,28 @@
       // Detect which zone the player is currently inside
       this.activeZone = this.getZoneAt(this.player.x, this.player.y);
 
+      // Tick zone ability cooldowns
+      for (const id of Object.keys(this.abilityCooldowns)) {
+        if (this.abilityCooldowns[id] > 0) {
+          this.abilityCooldowns[id] = Math.max(0, this.abilityCooldowns[id] - dt);
+        }
+      }
+
+      // Trigger only the ability connected to the current active zone
+      if (input.wasPressed("Space") || input.pointer.clicked) {
+        this.activateZoneAbility(scoring);
+      }
+
+      // Update expanding Red Zone attack shockwaves
+      for (let i = this.attackWaves.length - 1; i >= 0; i--) {
+        const w = this.attackWaves[i];
+        w.life -= dt;
+        w.radius = w.maxRadius * (1 - w.life / w.maxLife);
+        if (w.life <= 0) {
+          this.attackWaves.splice(i, 1);
+        }
+      }
+
       // Spawn stars and meteors using level settings
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
@@ -129,6 +154,9 @@
             this.score += scoring.star;
             this.spawnBurst(item.x, item.y, "#ffd166", 10);
             this.checkLevelUp(levels, scoring);
+          } else if (this.player.shieldTime > 0) {
+            // Shield absorbs the hit
+            this.spawnBurst(item.x, item.y, "#60a5fa", 10);
           } else if (this.player.invuln <= 0) {
             this.lives -= 1;
             this.player.invuln = playerCfg.invulnDuration;
@@ -162,6 +190,51 @@
         if (p.life <= 0) {
           this.particles.splice(i, 1);
         }
+      }
+    }
+
+    activateZoneAbility(scoring) {
+      const zone = this.activeZone;
+      if (!zone || !zone.ability) return;
+
+      const ab = zone.ability;
+      if ((this.abilityCooldowns[ab.id] || 0) > 0) return;
+
+      if (ab.id === "shield") {
+        this.player.shieldTime = ab.duration;
+        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.spawnBurst(this.player.x, this.player.y, "#60a5fa", 14);
+      } else if (ab.id === "attack") {
+        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.attackWaves.push({
+          x: this.player.x,
+          y: this.player.y,
+          radius: this.player.radius,
+          maxRadius: ab.range,
+          life: 0.28,
+          maxLife: 0.28,
+        });
+        for (let i = this.items.length - 1; i >= 0; i--) {
+          const item = this.items[i];
+          if (item.type === "meteor") {
+            const dist = Math.hypot(item.x - this.player.x, item.y - this.player.y);
+            if (dist <= ab.range + item.radius) {
+              this.score += scoring.bonusZone;
+              this.spawnBurst(item.x, item.y, "#f87171", 12);
+              this.items.splice(i, 1);
+            }
+          }
+        }
+      } else if (ab.id === "heal") {
+        if (this.lives >= this.maxLives) return;
+        this.lives = Math.min(this.maxLives, this.lives + ab.amount);
+        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.spawnBurst(this.player.x, this.player.y, "#4ade80", 14);
+      } else if (ab.id === "boost") {
+        this.player.boostTime = ab.duration;
+        this.player.boostMultiplier = ab.multiplier;
+        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.spawnBurst(this.player.x, this.player.y, "#facc15", 14);
       }
     }
 
@@ -314,6 +387,18 @@
       }
       ctx.globalAlpha = 1;
 
+      // Attack shockwaves (Red Zone ability)
+      for (const w of this.attackWaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, w.life / w.maxLife);
+        ctx.strokeStyle = "#f87171";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Player sprite
       this.player.render(ctx);
 
@@ -364,6 +449,25 @@
       ctx.fillStyle = "#ff7a90";
       ctx.fillText(`Lives: ${"♥".repeat(this.lives)}`, arena.x + arena.width, hudY);
       ctx.restore();
+
+      // Active zone & zone-linked ability bar along the bottom margin
+      if (this.activeZone && this.activeZone.ability) {
+        const z = this.activeZone;
+        const ab = z.ability;
+        const cd = this.abilityCooldowns[ab.id] || 0;
+        const statusText = cd > 0 ? `${cd.toFixed(1)}s` : "READY [SPACE]";
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "700 15px system-ui, sans-serif";
+        ctx.fillStyle = cd > 0 ? "rgba(203, 213, 225, 0.7)" : z.labelColor;
+        ctx.fillText(
+          `Ability (${z.label}): ${ab.name} — ${statusText}`,
+          width / 2,
+          arena.y + arena.height + 24
+        );
+        ctx.restore();
+      }
 
       // Pause overlay
       if (this.paused) {
