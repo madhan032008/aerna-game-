@@ -287,7 +287,7 @@
 
     render(ctx) {
       const { width, height, config } = this.game;
-      const { arena, timer } = config;
+      const { arena, timer, levels } = config;
       const levelCfg = this.getCurrentLevelConfig();
 
       ctx.save();
@@ -450,7 +450,23 @@
       ctx.fillText(`Lives: ${"♥".repeat(this.lives)}`, arena.x + arena.width, hudY);
       ctx.restore();
 
-      // Active zone & zone-linked ability HUD panel along the bottom margin
+      // Bottom HUD bar: Objective text (left) + Active ability & cooldown bar (right)
+      const bottomY = arena.y + arena.height + 24;
+
+      // Objective text
+      const nextTarget =
+        this.levelIndex < levels.length - 1
+          ? `Objective: Reach ${levelCfg.targetScore} pts`
+          : `Objective: Beat the clock!`;
+      ctx.save();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.font = "600 14px system-ui, sans-serif";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(nextTarget, arena.x, bottomY);
+      ctx.restore();
+
+      // Active zone & zone-linked ability HUD panel
       if (this.activeZone && this.activeZone.ability) {
         const z = this.activeZone;
         const ab = z.ability;
@@ -458,10 +474,10 @@
         const progress = ab.cooldown > 0 ? Math.max(0, Math.min(1, 1 - cd / ab.cooldown)) : 1;
         const ready = cd <= 0;
 
-        const barW = 360;
+        const barW = 340;
         const barH = 26;
-        const barX = width / 2 - barW / 2;
-        const barY = arena.y + arena.height + 11;
+        const barX = arena.x + arena.width - barW;
+        const barY = bottomY - barH / 2;
 
         ctx.save();
         // Background track
@@ -501,7 +517,11 @@
           statusText = ready ? "READY [SPACE]" : `COOLDOWN ${cd.toFixed(1)}s`;
         }
 
-        ctx.fillText(`${ab.name.toUpperCase()}  •  ${statusText}`, width / 2, barY + barH / 2);
+        ctx.fillText(
+          `${ab.name.toUpperCase()}  •  ${statusText}`,
+          barX + barW / 2,
+          barY + barH / 2
+        );
         ctx.restore();
       }
 
