@@ -43,13 +43,11 @@
       const { arena, player, timer } = this.game.config;
       this.arena = arena;
       this.zones = this.buildZones();
-      this.player = {
-        x: arena.x + arena.width / 2,
-        y: arena.y + arena.height - 56,
-        radius: player.radius,
-        speed: player.speed,
-        invuln: 0,
-      };
+      this.player = new global.Player(
+        arena.x + arena.width / 2,
+        arena.y + arena.height - 56,
+        player
+      );
       this.activeZone = this.getZoneAt(this.player.x, this.player.y);
       this.score = 0;
       this.lives = player.lives;
@@ -90,7 +88,6 @@
       }
 
       if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
-      if (this.player.invuln > 0) this.player.invuln = Math.max(0, this.player.invuln - dt);
 
       // Background parallax
       for (const s of this.bgStars) {
@@ -101,27 +98,8 @@
         }
       }
 
-      // Player movement
-      let dx = 0;
-      let dy = 0;
-      if (input.isDown("ArrowLeft") || input.isDown("KeyA")) dx -= 1;
-      if (input.isDown("ArrowRight") || input.isDown("KeyD")) dx += 1;
-      if (input.isDown("ArrowUp") || input.isDown("KeyW")) dy -= 1;
-      if (input.isDown("ArrowDown") || input.isDown("KeyS")) dy += 1;
-
-      if (dx !== 0 && dy !== 0) {
-        const inv = 1 / Math.SQRT2;
-        dx *= inv;
-        dy *= inv;
-      }
-
-      this.player.x += dx * this.player.speed * dt;
-      this.player.y += dy * this.player.speed * dt;
-
-      // Clamp player to configured arena boundaries
-      const r = this.player.radius;
-      this.player.x = Math.max(arena.x + r, Math.min(arena.x + arena.width - r, this.player.x));
-      this.player.y = Math.max(arena.y + r, Math.min(arena.y + arena.height - r, this.player.y));
+      // Player movement (WASD / Arrow keys) & arena boundary clamping
+      this.player.update(dt, input, arena);
 
       // Detect which zone the player is currently inside
       this.activeZone = this.getZoneAt(this.player.x, this.player.y);
@@ -330,24 +308,8 @@
       }
       ctx.globalAlpha = 1;
 
-      // Player
-      const blink = this.player.invuln > 0 && Math.floor(this.player.invuln * 14) % 2 === 0;
-      if (!blink) {
-        ctx.save();
-        ctx.translate(this.player.x, this.player.y);
-        ctx.fillStyle = "#4cc9f0";
-        ctx.shadowColor = "rgba(76, 201, 240, 0.55)";
-        ctx.shadowBlur = 16;
-        ctx.beginPath();
-        ctx.arc(0, 0, this.player.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = "#e0f7ff";
-        ctx.beginPath();
-        ctx.arc(-5, -5, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+      // Player sprite
+      this.player.render(ctx);
 
       ctx.restore(); // end arena clip
 
