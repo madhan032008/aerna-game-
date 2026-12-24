@@ -39,7 +39,9 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      ctx.fillStyle = "#ff5c77";
+      const isWin = this.reason.toLowerCase().includes("clear") || this.reason.toLowerCase().includes("win");
+
+      ctx.fillStyle = isWin ? "#4ade80" : "#ff5c77";
       ctx.font = "800 52px system-ui, sans-serif";
       ctx.fillText(this.reason.toUpperCase(), width / 2, height * 0.32);
 
