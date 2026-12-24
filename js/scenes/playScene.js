@@ -342,11 +342,23 @@
       ctx.fillText(`Score: ${this.score}`, arena.x, hudY);
 
       ctx.fillStyle = "#7dd3fc";
-      ctx.fillText(`Level ${levelCfg.level}`, arena.x + 170, hudY);
+      ctx.fillText(`Level ${levelCfg.level}`, arena.x + 150, hudY);
+
+      // Active zone indicator in the HUD
+      if (this.activeZone) {
+        const z = this.activeZone;
+        const badgeX = arena.x + 255;
+        ctx.fillStyle = z.color;
+        ctx.beginPath();
+        ctx.arc(badgeX, hudY, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = z.labelColor;
+        ctx.fillText(z.label, badgeX + 14, hudY);
+      }
 
       ctx.textAlign = "center";
       ctx.fillStyle = this.timeLeft <= timer.warningThreshold ? "#ff7a90" : "#ffd166";
-      ctx.fillText(`Time: ${Math.ceil(this.timeLeft)}s`, width / 2, hudY);
+      ctx.fillText(`Time: ${Math.ceil(this.timeLeft)}s`, width / 2 + 120, hudY);
 
       ctx.textAlign = "right";
       ctx.fillStyle = "#ff7a90";
