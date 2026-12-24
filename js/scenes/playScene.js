@@ -63,6 +63,10 @@
       this.shakeTime = 0;
       this.wallFlash = 0;
 
+      // Level 2 competing hazard pattern state
+      this.patternTime = 0;
+      this.patternRing = { active: false, radius: 0, maxRadius: 210, timer: 2.5 };
+
       // Level 1 structured tutorial state
       this.tutorialActive = true;
       this.tutorialStep = 0;
@@ -189,6 +193,12 @@
           this.spawnItem(levelCfg);
           this.spawnTimer = levelCfg.spawnInterval;
         }
+      }
+
+      // Update Level 2 competing hazard patterns (predictable sweeps, orbiters, expanding ring)
+      if (this.levelIndex === 1) {
+        this.patternTime += dt;
+        this.updateLevel2Patterns(dt, arena, playerCfg, levels);
       }
 
       // Update Level 1 tutorial exit check
@@ -373,6 +383,91 @@
       }
     }
 
+    updateLevel2Patterns(dt, arena, playerCfg, levels) {
+      const cx = arena.x + arena.width / 2;
+      const cy = arena.y + arena.height / 2;
+
+      // 1. Horizontal sweep bar
+      const hSweepY = arena.y + 115 + Math.sin(this.patternTime * 0.6) * 40;
+      const hSweepX = arena.x + ((Math.sin(this.patternTime * 1.1) + 1) / 2) * (arena.width - 120);
+      const hRect = { x: hSweepX, y: hSweepY, w: 120, h: 16 };
+
+      // 2. Vertical sweep bar
+      const vSweepX = arena.x + arena.width - 140 + Math.cos(this.patternTime * 0.5) * 40;
+      const vSweepY = arena.y + ((Math.cos(this.patternTime * 0.95) + 1) / 2) * (arena.height - 96);
+      const vRect = { x: vSweepX, y: vSweepY, w: 16, h: 96 };
+
+      // 3. Rotating projectiles around center
+      const orbitR = 130;
+      const orbiters = [0, Math.PI].map((offset) => ({
+        x: cx + Math.cos(this.patternTime * 1.6 + offset) * orbitR,
+        y: cy + Math.sin(this.patternTime * 1.6 + offset) * orbitR,
+        r: 12,
+      }));
+
+      // 4. Expanding ring from center
+      const ring = this.patternRing;
+      if (!ring.active) {
+        ring.timer -= dt;
+        if (ring.timer <= 0) {
+          ring.active = true;
+          ring.radius = 20;
+        }
+      } else {
+        ring.radius += 115 * dt;
+        if (ring.radius >= ring.maxRadius) {
+          ring.active = false;
+          ring.timer = 2.8;
+        }
+      }
+
+      this.l2Shapes = { hRect, vRect, orbiters, cx, cy };
+
+      // Damage helper
+      const hitPlayer = () => {
+        if (this.player.shieldTime > 0) {
+          this.spawnBurst(this.player.x, this.player.y, "#60a5fa", 10);
+          return;
+        }
+        if (this.player.invuln > 0) return;
+        this.lives -= 1;
+        this.player.invuln = playerCfg.invulnDuration;
+        this.shakeTime = 0.24;
+        this.spawnBurst(this.player.x, this.player.y, "#ff5c77", 14);
+        if (this.lives <= 0) {
+          this.game.setBestScore(this.score);
+          this.game.scenes.switchTo("gameover", {
+            score: this.score,
+            level: levels[this.levelIndex].level,
+            reason: "Out of Lives",
+          });
+        }
+      };
+
+      const rectHit = (rect) => {
+        const closestX = Math.max(rect.x, Math.min(this.player.x, rect.x + rect.w));
+        const closestY = Math.max(rect.y, Math.min(this.player.y, rect.y + rect.h));
+        return Math.hypot(this.player.x - closestX, this.player.y - closestY) < this.player.radius;
+      };
+
+      if (rectHit(hRect) || rectHit(vRect)) {
+        hitPlayer();
+        return;
+      }
+      for (const orb of orbiters) {
+        if (Math.hypot(this.player.x - orb.x, this.player.y - orb.y) < this.player.radius + orb.r) {
+          hitPlayer();
+          return;
+        }
+      }
+      if (ring.active) {
+        const d = Math.hypot(this.player.x - cx, this.player.y - cy);
+        if (Math.abs(d - ring.radius) < this.player.radius * 0.75) {
+          hitPlayer();
+        }
+      }
+    }
+
     completeTutorial(levels, scoring) {
       this.tutorialActive = false;
       this.tutorialExit = null;
@@ -549,6 +644,41 @@
         ctx.beginPath();
         ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
+      }
+
+      // Level 2 competing hazard patterns (horizontal/vertical sweeps, orbiters, expanding ring)
+      if (this.levelIndex === 1 && this.l2Shapes) {
+        const { hRect, vRect, orbiters, cx, cy } = this.l2Shapes;
+        ctx.save();
+        ctx.fillStyle = "rgba(239, 68, 68, 0.85)";
+        ctx.strokeStyle = "#fecaca";
+        ctx.lineWidth = 2;
+
+        // Horizontal sweep block
+        ctx.fillRect(hRect.x, hRect.y, hRect.w, hRect.h);
+        ctx.strokeRect(hRect.x, hRect.y, hRect.w, hRect.h);
+
+        // Vertical sweep block
+        ctx.fillRect(vRect.x, vRect.y, vRect.w, vRect.h);
+        ctx.strokeRect(vRect.x, vRect.y, vRect.w, vRect.h);
+
+        // Orbiting projectiles
+        for (const orb of orbiters) {
+          ctx.beginPath();
+          ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Expanding ring
+        if (this.patternRing.active) {
+          ctx.strokeStyle = "rgba(248, 113, 113, 0.75)";
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, this.patternRing.radius, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
