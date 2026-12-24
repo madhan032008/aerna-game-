@@ -18,9 +18,31 @@
       return levels[Math.min(this.levelIndex, levels.length - 1)];
     }
 
+    buildZones() {
+      const { arena, zones } = this.game.config;
+      const halfW = arena.width / 2;
+      const halfH = arena.height / 2;
+      return zones.map((z) => ({
+        ...z,
+        x: arena.x + z.col * halfW,
+        y: arena.y + z.row * halfH,
+        width: halfW,
+        height: halfH,
+      }));
+    }
+
+    getZoneAt(x, y) {
+      return (
+        this.zones.find(
+          (z) => x >= z.x && x < z.x + z.width && y >= z.y && y < z.y + z.height
+        ) || null
+      );
+    }
+
     reset() {
       const { arena, player, timer } = this.game.config;
       this.arena = arena;
+      this.zones = this.buildZones();
       this.player = {
         x: arena.x + arena.width / 2,
         y: arena.y + arena.height - 56,
@@ -28,6 +50,7 @@
         speed: player.speed,
         invuln: 0,
       };
+      this.activeZone = this.getZoneAt(this.player.x, this.player.y);
       this.score = 0;
       this.lives = player.lives;
       this.timeLeft = timer.duration;
@@ -99,6 +122,9 @@
       const r = this.player.radius;
       this.player.x = Math.max(arena.x + r, Math.min(arena.x + arena.width - r, this.player.x));
       this.player.y = Math.max(arena.y + r, Math.min(arena.y + arena.height - r, this.player.y));
+
+      // Detect which zone the player is currently inside
+      this.activeZone = this.getZoneAt(this.player.x, this.player.y);
 
       // Spawn stars and meteors using level settings
       this.spawnTimer -= dt;
@@ -228,16 +254,51 @@
         ctx.fill();
       }
 
-      // Arena boundary box
+      // Arena boundary box & colored zones
       ctx.save();
       ctx.beginPath();
       this.roundRect(ctx, arena.x, arena.y, arena.width, arena.height, arena.borderRadius);
-      ctx.fillStyle = "rgba(13, 21, 42, 0.72)";
+      ctx.fillStyle = "rgba(13, 21, 42, 0.9)";
       ctx.fill();
-      ctx.lineWidth = arena.wallThickness;
-      ctx.strokeStyle = "rgba(100, 175, 255, 0.5)";
-      ctx.stroke();
       ctx.clip();
+
+      // Draw each zone with its distinct color, label, and collision highlight
+      for (const z of this.zones) {
+        const isActive = this.activeZone && this.activeZone.id === z.id;
+        ctx.fillStyle = isActive ? z.activeFill : z.fill;
+        ctx.fillRect(z.x, z.y, z.width, z.height);
+
+        // Inner highlight border when player is inside this zone
+        if (isActive) {
+          ctx.save();
+          ctx.strokeStyle = z.border;
+          ctx.lineWidth = 4;
+          ctx.strokeRect(z.x + 2, z.y + 2, z.width - 4, z.height - 4);
+          ctx.restore();
+        }
+
+        // Zone label
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "800 22px system-ui, sans-serif";
+        ctx.fillStyle = z.labelColor;
+        ctx.globalAlpha = isActive ? 0.95 : 0.6;
+        ctx.fillText(z.label, z.x + z.width / 2, z.y + z.height / 2);
+        ctx.restore();
+      }
+
+      // Clear cross divider lines between zones
+      ctx.strokeStyle = "rgba(226, 232, 240, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(arena.x + arena.width / 2, arena.y);
+      ctx.lineTo(arena.x + arena.width / 2, arena.y + arena.height);
+      ctx.moveTo(arena.x, arena.y + arena.height / 2);
+      ctx.lineTo(arena.x + arena.width, arena.y + arena.height / 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
       // Items inside arena
       for (const item of this.items) {
@@ -289,6 +350,16 @@
       }
 
       ctx.restore(); // end arena clip
+
+      // Crisp outer arena boundary drawn on top
+      ctx.save();
+      ctx.beginPath();
+      this.roundRect(ctx, arena.x, arena.y, arena.width, arena.height, arena.borderRadius);
+      ctx.lineWidth = arena.wallThickness;
+      ctx.strokeStyle = "rgba(148, 197, 255, 0.85)";
+      ctx.stroke();
+      ctx.restore();
+
       ctx.restore(); // end shake
 
       // HUD Bar above arena

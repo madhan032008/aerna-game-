@@ -19,8 +19,56 @@
       width: 864,
       height: 480,
       borderRadius: 12,
-      wallThickness: 3,
+      wallThickness: 4,
     },
+
+    // Visually distinct arena zones (2x2 grid inside the arena)
+    zones: [
+      {
+        id: "blue",
+        label: "BLUE ZONE",
+        color: "#2563eb",
+        fill: "rgba(37, 99, 235, 0.22)",
+        activeFill: "rgba(59, 130, 246, 0.36)",
+        border: "rgba(96, 165, 250, 0.65)",
+        labelColor: "#93c5fd",
+        col: 0,
+        row: 0,
+      },
+      {
+        id: "red",
+        label: "RED ZONE",
+        color: "#dc2626",
+        fill: "rgba(220, 38, 38, 0.22)",
+        activeFill: "rgba(239, 68, 68, 0.36)",
+        border: "rgba(248, 113, 113, 0.65)",
+        labelColor: "#fca5a5",
+        col: 1,
+        row: 0,
+      },
+      {
+        id: "green",
+        label: "GREEN ZONE",
+        color: "#16a34a",
+        fill: "rgba(22, 163, 74, 0.22)",
+        activeFill: "rgba(34, 197, 94, 0.36)",
+        border: "rgba(74, 222, 128, 0.65)",
+        labelColor: "#86efac",
+        col: 0,
+        row: 1,
+      },
+      {
+        id: "yellow",
+        label: "YELLOW ZONE",
+        color: "#ca8a04",
+        fill: "rgba(202, 138, 4, 0.22)",
+        activeFill: "rgba(234, 179, 8, 0.36)",
+        border: "rgba(250, 204, 21, 0.65)",
+        labelColor: "#fde047",
+        col: 1,
+        row: 1,
+      },
+    ],
 
     // Player movement & feel (easy, responsive arcade tuning)
     player: {
