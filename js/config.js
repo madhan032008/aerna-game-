@@ -112,6 +112,9 @@
     // Score values
     scoring: {
       star: 10,
+      zoneEnter: 5,
+      abilityUse: 15,
+      avoidHazard: 5,
       bonusZone: 25,
       levelClearBonus: 50,
     },

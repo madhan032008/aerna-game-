@@ -82,11 +82,12 @@
       // Countdown timer
       this.timeLeft = Math.max(0, this.timeLeft - dt);
       if (this.timeLeft <= 0) {
+        const objectiveCompleted = this.score >= levelCfg.targetScore;
         this.game.setBestScore(this.score);
         this.game.scenes.switchTo("gameover", {
           score: this.score,
           level: levelCfg.level,
-          reason: "Time's Up!",
+          reason: objectiveCompleted ? "Level Clear!" : "Time's Up!",
         });
         return;
       }
@@ -111,7 +112,14 @@
       }
 
       // Detect which zone the player is currently inside
-      this.activeZone = this.getZoneAt(this.player.x, this.player.y);
+      const nextZone = this.getZoneAt(this.player.x, this.player.y);
+      if (nextZone && this.activeZone && nextZone.id !== this.activeZone.id) {
+        // Award points when entering a new zone
+        this.score += scoring.zoneEnter;
+        this.spawnBurst(this.player.x, this.player.y, nextZone.labelColor, 6);
+        this.checkLevelUp(levels, scoring);
+      }
+      this.activeZone = nextZone;
 
       // Tick zone ability cooldowns
       for (const id of Object.keys(this.abilityCooldowns)) {
@@ -177,6 +185,11 @@
         }
 
         if (item.y > arena.y + arena.height + item.radius * 2) {
+          if (item.type === "meteor") {
+            // Award points for avoiding hazards
+            this.score += scoring.avoidHazard;
+            this.checkLevelUp(levels, scoring);
+          }
           this.items.splice(i, 1);
         }
       }
@@ -203,9 +216,11 @@
       if (ab.id === "shield") {
         this.player.shieldTime = ab.duration;
         this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#60a5fa", 14);
       } else if (ab.id === "attack") {
         this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.score += scoring.abilityUse;
         this.attackWaves.push({
           x: this.player.x,
           y: this.player.y,
@@ -229,13 +244,16 @@
         if (this.lives >= this.maxLives) return;
         this.lives = Math.min(this.maxLives, this.lives + ab.amount);
         this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#4ade80", 14);
       } else if (ab.id === "boost") {
         this.player.boostTime = ab.duration;
         this.player.boostMultiplier = ab.multiplier;
         this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#facc15", 14);
       }
+      this.checkLevelUp(this.game.config.levels, scoring);
     }
 
     checkLevelUp(levels, scoring) {
