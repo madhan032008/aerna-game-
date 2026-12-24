@@ -62,6 +62,40 @@
       this.spawnTimer = 0.4;
       this.shakeTime = 0;
       this.wallFlash = 0;
+
+      // Level 1 structured tutorial state
+      this.tutorialActive = true;
+      this.tutorialStep = 0;
+      this.tutorialTarget = null;
+      this.tutorialExit = null;
+      this.tutorialMeter = 0;
+      this.tutorialSteps = [
+        {
+          id: "blue",
+          zoneId: "blue",
+          text: "Step 1/5: Enter BLUE ZONE & press [SPACE] for Shield",
+        },
+        {
+          id: "red",
+          zoneId: "red",
+          text: "Step 2/5: Enter RED ZONE & destroy the target with [SPACE]",
+        },
+        {
+          id: "green",
+          zoneId: "green",
+          text: "Step 3/5: Enter GREEN ZONE & press [SPACE] to Heal +1",
+        },
+        {
+          id: "yellow",
+          zoneId: "yellow",
+          text: "Step 4/5: Enter YELLOW ZONE & press [SPACE] for Speed Boost",
+        },
+        {
+          id: "exit",
+          zoneId: null,
+          text: "Step 5/5: Reach the glowing EXIT in the center!",
+        },
+      ];
     }
 
     enter() {
@@ -143,11 +177,24 @@
         }
       }
 
-      // Spawn stars and meteors using level settings
-      this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0) {
-        this.spawnItem(levelCfg);
-        this.spawnTimer = levelCfg.spawnInterval;
+      // Spawn stars and meteors using level settings (gentle during Level 1 tutorial)
+      if (!this.tutorialActive || this.tutorialStep >= 4) {
+        this.spawnTimer -= dt;
+        if (this.spawnTimer <= 0) {
+          this.spawnItem(levelCfg);
+          this.spawnTimer = levelCfg.spawnInterval;
+        }
+      }
+
+      // Update Level 1 tutorial exit check
+      if (this.tutorialActive && this.tutorialStep === 4 && this.tutorialExit) {
+        const distToExit = Math.hypot(
+          this.player.x - this.tutorialExit.x,
+          this.player.y - this.tutorialExit.y
+        );
+        if (distToExit < this.player.radius + this.tutorialExit.radius) {
+          this.completeTutorial(levels, scoring);
+        }
       }
 
       // Update items & collisions
@@ -218,6 +265,9 @@
         this.abilityCooldowns[ab.id] = ab.cooldown;
         this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#60a5fa", 14);
+        if (this.tutorialActive && this.tutorialStep === 0) {
+          this.advanceTutorial(scoring);
+        }
       } else if (ab.id === "attack") {
         this.abilityCooldowns[ab.id] = ab.cooldown;
         this.score += scoring.abilityUse;
@@ -229,6 +279,7 @@
           life: 0.28,
           maxLife: 0.28,
         });
+        let destroyedTarget = false;
         for (let i = this.items.length - 1; i >= 0; i--) {
           const item = this.items[i];
           if (item.type === "meteor") {
@@ -236,9 +287,13 @@
             if (dist <= ab.range + item.radius) {
               this.score += scoring.bonusZone;
               this.spawnBurst(item.x, item.y, "#f87171", 12);
+              if (item.isTutorialTarget) destroyedTarget = true;
               this.items.splice(i, 1);
             }
           }
+        }
+        if (this.tutorialActive && this.tutorialStep === 1 && destroyedTarget) {
+          this.advanceTutorial(scoring);
         }
       } else if (ab.id === "heal") {
         if (this.lives >= this.maxLives) return;
@@ -246,14 +301,68 @@
         this.abilityCooldowns[ab.id] = ab.cooldown;
         this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#4ade80", 14);
+        if (this.tutorialActive && this.tutorialStep === 2) {
+          this.advanceTutorial(scoring);
+        }
       } else if (ab.id === "boost") {
         this.player.boostTime = ab.duration;
         this.player.boostMultiplier = ab.multiplier;
         this.abilityCooldowns[ab.id] = ab.cooldown;
         this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#facc15", 14);
+        if (this.tutorialActive && this.tutorialStep === 3) {
+          this.advanceTutorial(scoring);
+        }
       }
       this.checkLevelUp(this.game.config.levels, scoring);
+    }
+
+    advanceTutorial(scoring) {
+      this.score += 20;
+      this.tutorialStep += 1;
+      const arena = this.game.config.arena;
+
+      if (this.tutorialStep === 1) {
+        // Spawn a stationary target inside the Red Zone
+        const redZone = this.zones.find((z) => z.id === "red");
+        if (redZone) {
+          this.items.push({
+            type: "meteor",
+            isTutorialTarget: true,
+            x: redZone.x + redZone.width / 2,
+            y: redZone.y + redZone.height / 2 + 28,
+            radius: 20,
+            speed: 0,
+            rot: 0,
+            rotSpeed: 1.5,
+          });
+        }
+      } else if (this.tutorialStep === 2) {
+        // Ensure player has room to practice healing in Green Zone
+        if (this.lives >= this.maxLives) {
+          this.lives = this.maxLives - 1;
+        }
+      } else if (this.tutorialStep === 4) {
+        // Open the Exit portal in the center of the arena
+        this.tutorialExit = {
+          x: arena.x + arena.width / 2,
+          y: arena.y + arena.height / 2,
+          radius: 28,
+        };
+        this.spawnBurst(this.tutorialExit.x, this.tutorialExit.y, "#38bdf8", 18);
+      }
+    }
+
+    completeTutorial(levels, scoring) {
+      this.tutorialActive = false;
+      this.tutorialExit = null;
+      if (this.levelIndex < levels.length - 1) {
+        this.levelIndex += 1;
+        const next = levels[this.levelIndex];
+        this.score += scoring.levelClearBonus;
+        this.timeLeft += next.timeBonus || 0;
+        this.spawnBurst(this.player.x, this.player.y, "#ffd166", 24);
+      }
     }
 
     checkLevelUp(levels, scoring) {
@@ -338,16 +447,21 @@
       ctx.clip();
 
       // Draw each zone with its distinct color, label, and collision highlight
+      const tutorialStepObj = this.tutorialActive ? this.tutorialSteps[this.tutorialStep] : null;
       for (const z of this.zones) {
         const isActive = this.activeZone && this.activeZone.id === z.id;
+        const isTutorialTarget = tutorialStepObj && tutorialStepObj.zoneId === z.id;
         ctx.fillStyle = isActive ? z.activeFill : z.fill;
         ctx.fillRect(z.x, z.y, z.width, z.height);
 
         // Inner highlight border when player is inside this zone
-        if (isActive) {
+        if (isActive || isTutorialTarget) {
           ctx.save();
-          ctx.strokeStyle = z.border;
-          ctx.lineWidth = 4;
+          ctx.strokeStyle = isTutorialTarget ? "#ffffff" : z.border;
+          ctx.lineWidth = isTutorialTarget ? 4 : 4;
+          if (isTutorialTarget && !isActive) {
+            ctx.setLineDash([12, 8]);
+          }
           ctx.strokeRect(z.x + 2, z.y + 2, z.width - 4, z.height - 4);
           ctx.restore();
         }
@@ -417,6 +531,27 @@
         ctx.restore();
       }
 
+      // Tutorial Exit Portal (Level 1 Step 5)
+      if (this.tutorialActive && this.tutorialExit) {
+        const ex = this.tutorialExit;
+        const pulse = 1 + Math.sin(performance.now() * 0.006) * 0.1;
+        ctx.save();
+        ctx.translate(ex.x, ex.y);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
+        ctx.strokeStyle = "#7dd3fc";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, ex.radius * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("EXIT", 0, 0);
+        ctx.restore();
+      }
+
       // Player sprite
       this.player.render(ctx);
 
@@ -471,9 +606,10 @@
       // Bottom HUD bar: Objective text (left) + Active ability & cooldown bar (right)
       const bottomY = arena.y + arena.height + 24;
 
-      // Objective text
-      const nextTarget =
-        this.levelIndex < levels.length - 1
+      // Objective text (guided tutorial step in Level 1, score goal thereafter)
+      const nextTarget = this.tutorialActive
+        ? this.tutorialSteps[this.tutorialStep].text
+        : this.levelIndex < levels.length - 1
           ? `Objective: Reach ${levelCfg.targetScore} pts`
           : `Objective: Beat the clock!`;
       ctx.save();
