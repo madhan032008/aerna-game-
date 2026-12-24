@@ -63,9 +63,10 @@
       this.shakeTime = 0;
       this.wallFlash = 0;
 
-      // Level 2 competing hazard pattern state
+      // Level 2 competing hazard pattern & survival objective state
       this.patternTime = 0;
-      this.patternRing = { active: false, radius: 0, maxRadius: 210, timer: 2.5 };
+      this.patternRing = { active: false, radius: 0, maxRadius: 210, timer: 2.2 };
+      this.l2AbilitiesUsed = new Set();
 
       // Level 1 structured tutorial state
       this.tutorialActive = true;
@@ -124,7 +125,10 @@
       // Countdown timer
       this.timeLeft = Math.max(0, this.timeLeft - dt);
       if (this.timeLeft <= 0) {
-        const objectiveCompleted = this.score >= levelCfg.targetScore;
+        const objectiveCompleted =
+          this.levelIndex === 1
+            ? this.l2AbilitiesUsed.size >= 4
+            : this.score >= levelCfg.targetScore;
         this.game.setBestScore(this.score);
         this.game.scenes.switchTo("gameover", {
           score: this.score,
@@ -279,16 +283,18 @@
       const ab = zone.ability;
       if ((this.abilityCooldowns[ab.id] || 0) > 0) return;
 
+      const cdScale = this.levelIndex === 1 ? 0.75 : 1;
+
       if (ab.id === "shield") {
         this.player.shieldTime = ab.duration;
-        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.abilityCooldowns[ab.id] = ab.cooldown * cdScale;
         this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#60a5fa", 14);
         if (this.tutorialActive && this.tutorialStep === 0) {
           this.advanceTutorial(scoring);
         }
       } else if (ab.id === "attack") {
-        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.abilityCooldowns[ab.id] = ab.cooldown * cdScale;
         this.score += scoring.abilityUse;
         this.attackWaves.push({
           x: this.player.x,
@@ -317,7 +323,7 @@
       } else if (ab.id === "heal") {
         if (this.lives >= this.maxLives) return;
         this.lives = Math.min(this.maxLives, this.lives + ab.amount);
-        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.abilityCooldowns[ab.id] = ab.cooldown * cdScale;
         this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#4ade80", 14);
         if (this.tutorialActive && this.tutorialStep === 2) {
@@ -326,11 +332,18 @@
       } else if (ab.id === "boost") {
         this.player.boostTime = ab.duration;
         this.player.boostMultiplier = ab.multiplier;
-        this.abilityCooldowns[ab.id] = ab.cooldown;
+        this.abilityCooldowns[ab.id] = ab.cooldown * cdScale;
         this.score += scoring.abilityUse;
         this.spawnBurst(this.player.x, this.player.y, "#facc15", 14);
         if (this.tutorialActive && this.tutorialStep === 3) {
           this.advanceTutorial(scoring);
+        }
+      }
+
+      if (this.levelIndex === 1) {
+        this.l2AbilitiesUsed.add(ab.id);
+        if (this.l2AbilitiesUsed.size === 4) {
+          this.showPopup("All 4 abilities used! Survive until time runs out!", "#ffd166", 3);
         }
       }
       this.checkLevelUp(this.game.config.levels, scoring);
@@ -796,11 +809,11 @@
       // Bottom HUD bar: Objective text (left) + Active ability & cooldown bar (right)
       const bottomY = arena.y + arena.height + 24;
 
-      // Objective text (guided tutorial step in Level 1, score goal thereafter)
+      // Objective text (guided tutorial in Level 1, 4-ability survival in Level 2)
       const nextTarget = this.tutorialActive
         ? this.tutorialSteps[this.tutorialStep].text
-        : this.levelIndex < levels.length - 1
-          ? `Objective: Reach ${levelCfg.targetScore} pts`
+        : this.levelIndex === 1
+          ? `Objective: Use all 4 abilities (${this.l2AbilitiesUsed.size}/4) & survive!`
           : `Objective: Beat the clock!`;
       ctx.save();
       ctx.textAlign = "left";
