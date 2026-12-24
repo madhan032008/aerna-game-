@@ -69,6 +69,10 @@
       this.tutorialTarget = null;
       this.tutorialExit = null;
       this.tutorialMeter = 0;
+      this.popupMessage = "";
+      this.popupTimer = 0;
+      this.popupColor = "#e0f2fe";
+      this.showPopup("Stand in a zone to unlock its ability! Start in BLUE ZONE.", "#93c5fd", 4);
       this.tutorialSteps = [
         {
           id: "blue",
@@ -127,6 +131,7 @@
       }
 
       if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
+      if (this.popupTimer > 0) this.popupTimer = Math.max(0, this.popupTimer - dt);
 
       // Background parallax
       for (const s of this.bgStars) {
@@ -212,6 +217,10 @@
           } else if (this.player.shieldTime > 0) {
             // Shield absorbs the hit
             this.spawnBurst(item.x, item.y, "#60a5fa", 10);
+          } else if (this.tutorialActive) {
+            // Safe Level 1 hazard: non-damaging bounce/burst
+            this.spawnBurst(item.x, item.y, "#fde047", 8);
+            this.showPopup("Safe in Level 1! Practice moving & using zone abilities.", "#fde047", 2.2);
           } else if (this.player.invuln <= 0) {
             this.lives -= 1;
             this.player.invuln = playerCfg.invulnDuration;
@@ -317,12 +326,19 @@
       this.checkLevelUp(this.game.config.levels, scoring);
     }
 
+    showPopup(text, color = "#e0f2fe", duration = 2.6) {
+      this.popupMessage = text;
+      this.popupColor = color;
+      this.popupTimer = duration;
+    }
+
     advanceTutorial(scoring) {
       this.score += 20;
       this.tutorialStep += 1;
       const arena = this.game.config.arena;
 
       if (this.tutorialStep === 1) {
+        this.showPopup("Nice! Now enter RED ZONE — its ability is Pulse Attack [SPACE].", "#fca5a5", 3.2);
         // Spawn a stationary target inside the Red Zone
         const redZone = this.zones.find((z) => z.id === "red");
         if (redZone) {
@@ -338,11 +354,15 @@
           });
         }
       } else if (this.tutorialStep === 2) {
+        this.showPopup("Target cleared! Enter GREEN ZONE to unlock Heal +1 [SPACE].", "#86efac", 3.2);
         // Ensure player has room to practice healing in Green Zone
         if (this.lives >= this.maxLives) {
           this.lives = this.maxLives - 1;
         }
+      } else if (this.tutorialStep === 3) {
+        this.showPopup("Healed! Enter YELLOW ZONE to unlock Speed Boost [SPACE].", "#fde047", 3.2);
       } else if (this.tutorialStep === 4) {
+        this.showPopup("Great job! Follow the arrow to the EXIT portal.", "#7dd3fc", 3.4);
         // Open the Exit portal in the center of the arena
         this.tutorialExit = {
           x: arena.x + arena.width / 2,
@@ -381,8 +401,9 @@
       const { arena } = this.game.config;
       const isMeteor = Math.random() < levelCfg.meteorChance;
       const radius = isMeteor ? 15 + Math.random() * 8 : 12;
-      const speed =
-        levelCfg.itemSpeedMin + Math.random() * (levelCfg.itemSpeedMax - levelCfg.itemSpeedMin);
+      const speed = this.tutorialActive
+        ? 55 + Math.random() * 25
+        : levelCfg.itemSpeedMin + Math.random() * (levelCfg.itemSpeedMax - levelCfg.itemSpeedMin);
 
       this.items.push({
         type: isMeteor ? "meteor" : "star",
@@ -552,6 +573,45 @@
         ctx.restore();
       }
 
+      // Tutorial directional arrow pointing to the active step's zone or Exit
+      if (this.tutorialActive && tutorialStepObj) {
+        let tx = null;
+        let ty = null;
+        let arrowColor = "#ffffff";
+        if (tutorialStepObj.zoneId) {
+          const targetZone = this.zones.find((z) => z.id === tutorialStepObj.zoneId);
+          if (targetZone && (!this.activeZone || this.activeZone.id !== targetZone.id)) {
+            tx = targetZone.x + targetZone.width / 2;
+            ty = targetZone.y + targetZone.height / 2;
+            arrowColor = targetZone.labelColor;
+          }
+        } else if (this.tutorialExit) {
+          tx = this.tutorialExit.x;
+          ty = this.tutorialExit.y;
+          arrowColor = "#7dd3fc";
+        }
+        if (tx !== null && ty !== null) {
+          const angle = Math.atan2(ty - this.player.y, tx - this.player.x);
+          const dist = Math.hypot(tx - this.player.x, ty - this.player.y);
+          if (dist > 48) {
+            const ax = this.player.x + Math.cos(angle) * 44;
+            const ay = this.player.y + Math.sin(angle) * 44;
+            ctx.save();
+            ctx.translate(ax, ay);
+            ctx.rotate(angle);
+            ctx.fillStyle = arrowColor;
+            ctx.beginPath();
+            ctx.moveTo(10, 0);
+            ctx.lineTo(-7, -7);
+            ctx.lineTo(-4, 0);
+            ctx.lineTo(-7, 7);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+
       // Player sprite
       this.player.render(ctx);
 
@@ -676,6 +736,31 @@
           barX + barW / 2,
           barY + barH / 2
         );
+        ctx.restore();
+      }
+
+      // Optional tutorial pop-up toast inside the top of the arena
+      if (this.popupTimer > 0 && this.popupMessage) {
+        ctx.save();
+        const alpha = Math.min(1, this.popupTimer / 0.5);
+        ctx.globalAlpha = alpha;
+        ctx.font = "700 14px system-ui, sans-serif";
+        const textW = ctx.measureText(this.popupMessage).width;
+        const boxW = Math.min(arena.width - 32, textW + 32);
+        const boxH = 32;
+        const boxX = width / 2 - boxW / 2;
+        const boxY = arena.y + 12;
+        ctx.beginPath();
+        this.roundRect(ctx, boxX, boxY, boxW, boxH, 8);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = this.popupColor;
+        ctx.stroke();
+        ctx.fillStyle = this.popupColor;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.popupMessage, width / 2, boxY + boxH / 2);
         ctx.restore();
       }
 
