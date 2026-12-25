@@ -39,7 +39,7 @@
       );
     }
 
-    reset() {
+    reset(levelIndex = 0) {
       const { arena, player, timer } = this.game.config;
       this.arena = arena;
       this.zones = this.buildZones();
@@ -53,7 +53,7 @@
       this.lives = player.lives;
       this.maxLives = player.lives;
       this.timeLeft = timer.duration;
-      this.levelIndex = 0;
+      this.levelIndex = Math.max(0, Math.min(levelIndex, this.game.config.levels.length - 1));
       this.paused = false;
       this.items = [];
       this.particles = [];
@@ -68,8 +68,8 @@
       this.patternRing = { active: false, radius: 0, maxRadius: 210, timer: 2.2 };
       this.l2AbilitiesUsed = new Set();
 
-      // Level 1 structured tutorial state
-      this.tutorialActive = true;
+      // Level 1 structured tutorial state (disabled when starting directly at Level 2)
+      this.tutorialActive = this.levelIndex === 0;
       this.tutorialStep = 0;
       this.tutorialTarget = null;
       this.tutorialExit = null;
@@ -77,7 +77,11 @@
       this.popupMessage = "";
       this.popupTimer = 0;
       this.popupColor = "#e0f2fe";
-      this.showPopup("Stand in a zone to unlock its ability! Start in BLUE ZONE.", "#93c5fd", 4);
+      if (this.tutorialActive) {
+        this.showPopup("Stand in a zone to unlock its ability! Start in BLUE ZONE.", "#93c5fd", 4);
+      } else {
+        this.showPopup("Level 2: Use all 4 zone abilities & survive the timer!", "#fde047", 3.5);
+      }
       this.tutorialSteps = [
         {
           id: "blue",
@@ -107,8 +111,9 @@
       ];
     }
 
-    enter() {
-      this.reset();
+    enter(data) {
+      const idx = data && typeof data.levelIndex === "number" ? data.levelIndex : 0;
+      this.reset(idx);
     }
 
     update(dt) {

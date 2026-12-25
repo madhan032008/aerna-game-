@@ -14,6 +14,7 @@
       this.canvas.logicalHeight = this.height;
 
       this.configureCanvas();
+      this.sound = new global.Sound();
       this.input = new global.Input(canvas);
       this.scenes = new global.SceneManager(this);
 
