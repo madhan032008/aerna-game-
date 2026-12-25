@@ -499,6 +499,8 @@
     }
 
     checkLevelUp(levels, scoring) {
+      // Level 1 advances via the tutorial Exit; Level 2 completes when the timer hits 0 with 4/4 abilities
+      if (this.tutorialActive || this.levelIndex === 1) return;
       const current = levels[this.levelIndex];
       if (!current || this.levelIndex >= levels.length - 1) return;
       if (this.score >= current.targetScore) {
